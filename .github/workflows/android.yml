@@ -36,15 +36,15 @@ jobs:
           name: airpods4-battery-debug-apk
           path: app/build/outputs/apk/debug/*.apk
 
-      - name: Publish release v2.0.0
+      - name: Publish release v2.0.1
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if gh release view v2.0.0 >/dev/null 2>&1; then
-            gh release upload v2.0.0 app/build/outputs/apk/debug/app-debug.apk --clobber
+          if gh release view v2.0.1 >/dev/null 2>&1; then
+            gh release upload v2.0.1 app/build/outputs/apk/debug/app-debug.apk --clobber
           else
-            gh release create v2.0.0 app/build/outputs/apk/debug/app-debug.apk \
-              --title "AirPods Battery 2.0" \
-              --notes "Версия 2.0: прямое подключение к AirPods по протоколу AAP (L2CAP PSM 0x1001, Android 17+) — как в CAPod/LibrePods, точность 1%, работает даже когда BLE-реклама AirPods не приходит. BLE-скан остался запасным путём. APK собран в GitHub Actions, подписан debug-ключом." \
+            gh release create v2.0.1 app/build/outputs/apk/debug/app-debug.apk \
+              --title "AirPods Battery 2.0.1" \
+              --notes "Версия 2.0.1: создание BR/EDR L2CAP-сокета (PSM 0x1001) через скрытый createInsecureL2capSocket с обходом ограничений скрытого API (HiddenApiBypass) — публичный BluetoothSocketSettings поддерживает только LE PSM. Подробные причины ошибок в строке диагностики AAP. APK собран в GitHub Actions, подписан debug-ключом." \
               --latest
           fi

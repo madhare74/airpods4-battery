@@ -6,9 +6,9 @@ import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothSocket
 import android.content.Context
-import android.os.Build
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import ru.airpodsbattery.app.l2cap.HiddenApiBypass
 import ru.airpodsbattery.app.model.AirPodsSnapshot
 import ru.airpodsbattery.app.model.LidState
 import ru.airpodsbattery.app.model.PodModel
@@ -57,9 +57,6 @@ object AapBatteryClient {
     )
 
     suspend fun readBattery(context: Context): AapReadResult = withContext(Dispatchers.IO) {
-        if (Build.VERSION.SDK_INT < 37) {
-            return@withContext AapReadResult(null, "прямое подключение доступно только на Android 17+")
-        }
         if (!hasScanPermissions(context)) {
             return@withContext AapReadResult(null, "нет разрешения Bluetooth")
         }
@@ -91,8 +88,9 @@ object AapBatteryClient {
             null
         }
 
-        val socket = createL2capSocket(device)
-            ?: return@withContext AapReadResult(null, "API L2CAP (BluetoothSocketSettings) недоступен")
+        val created = createL2capSocket(device)
+        val socket = created.first
+            ?: return@withContext AapReadResult(null, "не удалось создать L2CAP-сокет (${created.second})")
 
         val scheduler = Executors.newSingleThreadScheduledExecutor()
         val closed = AtomicBoolean(false)
@@ -248,20 +246,55 @@ object AapBatteryClient {
         false
     }
 
+    /**
+     * Создаёт BR/EDR L2CAP CoC сокет на PSM 0x1001.
+     *
+     * Публичный BluetoothSocketSettings (API 36+) рассчитан на LE PSM 128..255 и 0x1001 не принимает,
+     * поэтому основной путь — скрытый метод BluetoothDevice.createInsecureL2capSocket(int),
+     * открытый через HiddenApiBypass (как в CAPod). Публичный API пробуем вторым на случай,
+     * если прошивка его поддерживает.
+     *
+     * Возвращает пару: сокет или null и текст ошибки для диагностики.
+     */
     @SuppressLint("MissingPermission")
-    private fun createL2capSocket(device: BluetoothDevice): BluetoothSocket? = try {
-        val settingsClass = Class.forName("android.bluetooth.BluetoothSocketSettings")
-        val builderClass = Class.forName("android.bluetooth.BluetoothSocketSettings\$Builder")
-        val builder = builderClass.getDeclaredConstructor().newInstance()
-        builderClass.getMethod("setSocketType", Int::class.javaPrimitiveType).invoke(builder, SOCKET_TYPE_L2CAP)
-        builderClass.getMethod("setL2capPsm", Int::class.javaPrimitiveType).invoke(builder, PSM_AAP)
-        builderClass.getMethod("setAuthenticationRequired", Boolean::class.javaPrimitiveType).invoke(builder, false)
-        builderClass.getMethod("setEncryptionRequired", Boolean::class.javaPrimitiveType).invoke(builder, false)
-        val settings = builderClass.getMethod("build").invoke(builder)
-        val create = BluetoothDevice::class.java.getMethod("createUsingSocketSettings", settingsClass)
-        create.invoke(device, settings) as? BluetoothSocket
-    } catch (_: Exception) {
-        null
+    private fun createL2capSocket(device: BluetoothDevice): Pair<BluetoothSocket?, String?> {
+        val errors = mutableListOf<String>()
+
+        // Путь 1: скрытый BR/EDR API + обход ограничений скрытого API
+        try {
+            HiddenApiBypass.setExemptions("Landroid/bluetooth/")
+            val method = BluetoothDevice::class.java.getDeclaredMethod(
+                "createInsecureL2capSocket",
+                Int::class.javaPrimitiveType,
+            )
+            val socket = method.invoke(device, PSM_AAP) as? BluetoothSocket
+            if (socket != null) return socket to "hidden"
+            errors += "hidden: null"
+        } catch (e: Exception) {
+            val cause = if (e is java.lang.reflect.InvocationTargetException) e.cause ?: e else e
+            errors += "hidden: ${cause.javaClass.simpleName}: ${cause.message}"
+        }
+
+        // Путь 2: публичный BluetoothSocketSettings (обычно отклоняет PSM 0x1001)
+        try {
+            val settingsClass = Class.forName("android.bluetooth.BluetoothSocketSettings")
+            val builderClass = Class.forName("android.bluetooth.BluetoothSocketSettings\$Builder")
+            val builder = builderClass.getDeclaredConstructor().newInstance()
+            builderClass.getMethod("setSocketType", Int::class.javaPrimitiveType).invoke(builder, SOCKET_TYPE_L2CAP)
+            builderClass.getMethod("setL2capPsm", Int::class.javaPrimitiveType).invoke(builder, PSM_AAP)
+            builderClass.getMethod("setAuthenticationRequired", Boolean::class.javaPrimitiveType).invoke(builder, false)
+            builderClass.getMethod("setEncryptionRequired", Boolean::class.javaPrimitiveType).invoke(builder, false)
+            val settings = builderClass.getMethod("build").invoke(builder)
+            val create = BluetoothDevice::class.java.getMethod("createUsingSocketSettings", settingsClass)
+            val socket = create.invoke(device, settings) as? BluetoothSocket
+            if (socket != null) return socket to "public"
+            errors += "public: null"
+        } catch (e: Exception) {
+            val cause = if (e is java.lang.reflect.InvocationTargetException) e.cause ?: e else e
+            errors += "public: ${cause.javaClass.simpleName}: ${cause.message}"
+        }
+
+        return null to errors.joinToString("; ").take(220)
     }
 
     private fun connectWithTimeout(socket: BluetoothSocket, timeoutMs: Long): Boolean {

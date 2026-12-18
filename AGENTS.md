@@ -17,7 +17,9 @@ Android-приложение «AirPods Battery» для Samsung Galaxy S24 Ultra
 
 ## Два пути получения заряда
 
-1. **Прямое подключение AAP (основной, с v2.0).** Если телефон на Android 17+ (API 37) и есть сопряжённые classic-устройства с именем, содержащим «AirPods», приложение открывает BR/EDR L2CAP CoC сокет на PSM `0x1001` (`BluetoothSocketSettings`: socketType=3, setL2capPsm, createUsingSocketSettings — через рефлексию), шлёт handshake + notification enable + InitExt и читает сообщения: батарея (команда `0x0004`, точность 1%), ear detection (`0x0006`), bud role (`0x0008`), information (`0x001D`, номер модели). Сокет закрывается сразу после чтения — никаких фоновых соединений. Код: `scan/AapBatteryClient.kt`, чистый разбор: `protocol/AapProtocol.kt`.
+1. **Прямое подключение AAP (основной, с v2.0, исправлено в v2.0.1).** Если есть сопряжённые classic-устройства с именем, содержащим «AirPods», приложение открывает BR/EDR L2CAP CoC сокет на PSM `0x1001` и шлёт handshake + notification enable + InitExt, затем читает сообщения: батарея (команда `0x0004`, точность 1%), ear detection (`0x0006`), bud role (`0x0008`), information (`0x001D`, номер модели). Сокет закрывается сразу после чтения — никаких фоновых соединений. Код: `scan/AapBatteryClient.kt`, чистый разбор: `protocol/AapProtocol.kt`.
+   - **Важно про сокет:** публичный `BluetoothSocketSettings` (API 36+) поддерживает только LE PSM 128..255 и PSM `0x1001` отклоняет. Поэтому используется скрытый метод `BluetoothDevice.createInsecureL2capSocket(int)` через `l2cap/HiddenApiBypass.kt` (`setExemptions("Landroid/bluetooth/")`), как в CAPod. Файлы `l2cap/ArtMirror.kt`, `l2cap/NeverCall.java`, `l2cap/HiddenApiBypass.kt` — из LSPosed/AndroidHiddenApiBypass (Apache 2.0), не менять без причины.
+   - Ошибки создания сокета возвращать текстом в `AapReadResult.note` (видно в диагностике).
 2. **BLE-реклама (запасной).** Если AAP недоступен (Android < 17, нет сопряжённых AirPods, сокет не открылся) — обычный BLE-скан рекламы Apple.
 
 ## Протокол BLE-рекламы
@@ -52,7 +54,7 @@ Android-приложение «AirPods Battery» для Samsung Galaxy S24 Ultra
 - Шаги: `./gradlew testDebugUnitTest` → `./gradlew assembleDebug` → артефакт → релиз через `gh release` (`GH_TOKEN`).
 - Локально на этой машине JDK/Android SDK нет; проверка — только через Actions: `gh run watch <id> --repo madhare74/airpods4-battery --exit-status`.
 - `gradlew` в индексе git должен иметь режим `100755` (`git update-index --chmod=+x gradlew`); переводы строк — `.gitattributes` (`gradlew` LF, `*.bat` CRLF).
-- Релиз сейчас привязан к тегу `v2.0.0` в workflow. При выпуске новой версии: поднять `versionCode`/`versionName` в `app/build.gradle.kts` и поменять тег/название релиза в `.github/workflows/android.yml`.
+- Релиз сейчас привязан к тегу `v2.0.1` в workflow. При выпуске новой версии: поднять `versionCode`/`versionName` в `app/build.gradle.kts` и поменять тег/название релиза в `.github/workflows/android.yml`.
 - APK отдаётся пользователю только как asset релиза: https://github.com/madhare74/airpods4-battery/releases/latest
 
 ## Сканер BLE (важно)
@@ -76,7 +78,7 @@ Android-приложение «AirPods Battery» для Samsung Galaxy S24 Ultra
 ## Известные особенности
 
 - У пользователя (S24 Ultra, Android 17, AirPods 3 A2564) BLE-реклама `0x07` от AirPods вообще не приходит — телефон видит только чужие `0x12`/`0x10`. Поэтому основной рабочий путь — AAP напрямую; BLE-скан оставлен для других телефонов/моделей.
-- Для AAP нужны: Android 17+, разрешение BLUETOOTH_CONNECT, AirPods должны быть сопряжены (bonded) и подключены к телефону по classic Bluetooth. Имя bonded-устройства должно содержать «AirPods».
+- Для AAP нужны: разрешение BLUETOOTH_CONNECT, AirPods должны быть сопряжены (bonded) и подключены к телефону по classic Bluetooth. Имя bonded-устройства должно содержать «AirPods». На практике скрытый L2CAP-путь работает на Android 17 (Samsung S24 Ultra); на более старых версиях может не сработать — тогда остаётся BLE-скан.
 - AAP даёт точность 1% (в отличие от 10% в BLE-рекламе) и состояние «в ухе / в кейсе».
 - На части прошивок Samsung для BLE-сканирования нужна включённая геолокация (разрешение при этом не требуется).
 - Если рядом несколько пар AirPods, показывается модель, чьи пакеты пришли последними (BLE) или первое сопряжённое AirPods (AAP).
