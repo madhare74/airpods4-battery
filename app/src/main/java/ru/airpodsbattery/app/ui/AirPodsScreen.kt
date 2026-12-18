@@ -1,0 +1,377 @@
+package ru.airpodsbattery.app.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
+import ru.airpodsbattery.app.model.AirPodsSnapshot
+import ru.airpodsbattery.app.model.LidState
+import ru.airpodsbattery.app.scan.UiState
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+@Composable
+fun AirPodsScreen(
+    state: UiState,
+    hasPermissions: Boolean,
+    bluetoothEnabled: Boolean,
+    onScanClick: () -> Unit,
+    onRequestPermissions: () -> Unit,
+    onEnableBluetooth: () -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(BgColor)
+            .systemBarsPadding()
+            .padding(horizontal = 20.dp),
+    ) {
+        Spacer(Modifier.height(14.dp))
+        Text("AirPods Battery", fontSize = 27.sp, fontWeight = FontWeight.Bold, color = TextPrimary)
+        Text(
+            "Заряд наушников по запросу",
+            fontSize = 13.sp,
+            color = TextSecondary,
+            modifier = Modifier.padding(top = 2.dp),
+        )
+        Spacer(Modifier.height(18.dp))
+
+        when {
+            !hasPermissions -> MessageCard(
+                title = "Нужен доступ к устройствам рядом",
+                text = "Приложение ищет AirPods по Bluetooth-рекламе. Разрешите доступ к устройствам рядом — интернет и геолокация не используются.",
+                actionLabel = "Разрешить доступ",
+                onAction = onRequestPermissions,
+            )
+
+            !bluetoothEnabled -> MessageCard(
+                title = "Bluetooth выключен",
+                text = "Включите Bluetooth, чтобы приложение могло найти AirPods.",
+                actionLabel = "Включить Bluetooth",
+                onAction = onEnableBluetooth,
+            )
+
+            else -> ScanContent(state)
+        }
+
+        Spacer(Modifier.weight(1f))
+
+        if (hasPermissions && bluetoothEnabled) {
+            ScanButton(scanning = state.scanning, onClick = onScanClick)
+            Spacer(Modifier.height(12.dp))
+        }
+        Text(
+            text = "Проценты приходят шагом 10%. Заряд кейса виден, когда наушники его передают.",
+            fontSize = 11.sp,
+            color = TextMuted,
+            textAlign = TextAlign.Center,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 16.dp),
+        )
+    }
+}
+
+@Composable
+private fun ScanContent(state: UiState) {
+    val snapshot = state.snapshot
+    if (state.error != null) {
+        MessageCard(title = "Не получилось", text = state.error, actionLabel = null, onAction = null)
+        Spacer(Modifier.height(12.dp))
+    }
+    if (snapshot == null) {
+        when {
+            state.scanning -> SearchingCard()
+            state.notFound -> MessageCard(
+                title = "AirPods не найдены",
+                text = "Откройте кейс или наденьте наушник и нажмите «Сканировать снова». AirPods видны по Bluetooth, пока кейс открыт или наушники вне кейса.",
+                actionLabel = null,
+                onAction = null,
+            )
+        }
+    } else {
+        DeviceHeader(snapshot, state.scanning)
+        Spacer(Modifier.height(14.dp))
+        BatteryCard(
+            title = "Левый наушник",
+            percent = snapshot.leftPercent,
+            status = podStatus(snapshot.leftInEar, snapshot.bothInCase, snapshot.leftCharging),
+            charging = snapshot.leftCharging,
+        )
+        Spacer(Modifier.height(12.dp))
+        BatteryCard(
+            title = "Правый наушник",
+            percent = snapshot.rightPercent,
+            status = podStatus(snapshot.rightInEar, snapshot.bothInCase, snapshot.rightCharging),
+            charging = snapshot.rightCharging,
+        )
+        Spacer(Modifier.height(12.dp))
+        BatteryCard(
+            title = "Зарядный кейс",
+            percent = snapshot.casePercent,
+            status = caseStatus(snapshot),
+            charging = snapshot.caseCharging,
+        )
+        if (state.notFound && !state.scanning) {
+            Spacer(Modifier.height(12.dp))
+            Text(
+                "Сейчас AirPods не найдены — показаны последние сохранённые данные.",
+                fontSize = 12.sp,
+                color = TextSecondary,
+            )
+        }
+    }
+}
+
+@Composable
+private fun DeviceHeader(snapshot: AirPodsSnapshot, scanning: Boolean) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(
+                snapshot.model.displayName,
+                fontSize = 21.sp,
+                fontWeight = FontWeight.Bold,
+                color = TextPrimary,
+            )
+            val timeText = rememberRelativeTime(snapshot.updatedAt)
+            Text(
+                text = if (scanning) "Сканирую… · обновлено $timeText" else "Обновлено $timeText",
+                fontSize = 12.sp,
+                color = TextSecondary,
+                modifier = Modifier.padding(top = 2.dp),
+            )
+        }
+        if (scanning) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(20.dp),
+                color = AccentGreen,
+                strokeWidth = 2.dp,
+            )
+        }
+    }
+}
+
+@Composable
+private fun BatteryCard(title: String, percent: Int?, status: String, charging: Boolean) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(24.dp))
+            .background(CardColor)
+            .border(1.dp, CardStroke, RoundedCornerShape(24.dp))
+            .padding(horizontal = 18.dp, vertical = 16.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+            Text(
+                title,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Medium,
+                color = TextPrimary,
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                status,
+                fontSize = 12.sp,
+                color = if (charging) AccentGreen else TextSecondary,
+                fontWeight = if (charging) FontWeight.SemiBold else FontWeight.Normal,
+            )
+        }
+        Spacer(Modifier.height(8.dp))
+        Row(verticalAlignment = Alignment.Bottom) {
+            Text(
+                text = percent?.toString() ?: "—",
+                fontSize = 42.sp,
+                fontWeight = FontWeight.Bold,
+                color = TextPrimary,
+                lineHeight = 44.sp,
+            )
+            if (percent != null) {
+                Text(
+                    text = "%",
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = TextSecondary,
+                    modifier = Modifier.padding(start = 2.dp, bottom = 6.dp),
+                )
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(6.dp)
+                .clip(RoundedCornerShape(3.dp))
+                .background(Color(0xFF252D3C)),
+        ) {
+            if (percent != null && percent > 0) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(percent / 100f)
+                        .height(6.dp)
+                        .clip(RoundedCornerShape(3.dp))
+                        .background(batteryColor(percent)),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun MessageCard(title: String, text: String, actionLabel: String?, onAction: (() -> Unit)?) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(24.dp))
+            .background(CardColor)
+            .border(1.dp, CardStroke, RoundedCornerShape(24.dp))
+            .padding(18.dp),
+    ) {
+        Text(title, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = TextPrimary)
+        Spacer(Modifier.height(6.dp))
+        Text(text, fontSize = 13.sp, color = TextSecondary, lineHeight = 19.sp)
+        if (actionLabel != null && onAction != null) {
+            Spacer(Modifier.height(14.dp))
+            Button(
+                onClick = onAction,
+                shape = RoundedCornerShape(14.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = AccentGreen,
+                    contentColor = Color(0xFF04140E),
+                ),
+            ) {
+                Text(actionLabel, fontWeight = FontWeight.SemiBold)
+            }
+        }
+    }
+}
+
+@Composable
+private fun SearchingCard() {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(24.dp))
+            .background(CardColor)
+            .border(1.dp, CardStroke, RoundedCornerShape(24.dp))
+            .padding(vertical = 28.dp, horizontal = 18.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        CircularProgressIndicator(color = AccentGreen, strokeWidth = 3.dp, modifier = Modifier.size(34.dp))
+        Spacer(Modifier.height(14.dp))
+        Text("Ищу AirPods…", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = TextPrimary)
+        Spacer(Modifier.height(6.dp))
+        Text(
+            "Откройте кейс или наденьте наушник — сканирование займёт несколько секунд.",
+            fontSize = 13.sp,
+            color = TextSecondary,
+            textAlign = TextAlign.Center,
+            lineHeight = 19.sp,
+        )
+    }
+}
+
+@Composable
+private fun ScanButton(scanning: Boolean, onClick: () -> Unit) {
+    Button(
+        onClick = onClick,
+        enabled = !scanning,
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(56.dp),
+        shape = RoundedCornerShape(18.dp),
+        colors = ButtonDefaults.buttonColors(
+            containerColor = AccentGreen,
+            contentColor = Color(0xFF04140E),
+            disabledContainerColor = Color(0xFF1E3A33),
+            disabledContentColor = Color(0xFF9FC9BD),
+        ),
+    ) {
+        if (scanning) {
+            CircularProgressIndicator(
+                color = Color(0xFF9FC9BD),
+                strokeWidth = 2.dp,
+                modifier = Modifier.size(18.dp),
+            )
+            Spacer(Modifier.width(10.dp))
+            Text("Сканирую…", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+        } else {
+            Text("Сканировать снова", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+        }
+    }
+}
+
+private fun podStatus(inEar: Boolean, bothInCase: Boolean, charging: Boolean): String {
+    val parts = mutableListOf<String>()
+    if (charging) parts += "заряжается"
+    parts += when {
+        bothInCase -> "в кейсе"
+        inEar -> "в ухе"
+        else -> "не в ухе"
+    }
+    return parts.joinToString(" · ")
+}
+
+private fun caseStatus(snapshot: AirPodsSnapshot): String {
+    val parts = mutableListOf<String>()
+    if (snapshot.caseCharging) parts += "заряжается"
+    when (snapshot.caseLid) {
+        LidState.OPEN -> parts += "кейс открыт"
+        LidState.CLOSED -> parts += "кейс закрыт"
+        LidState.NOT_IN_CASE -> parts += "кейс не рядом"
+        LidState.UNKNOWN -> Unit
+    }
+    if (parts.isEmpty()) parts += if (snapshot.casePercent != null) "заряд кейса" else "нет данных"
+    return parts.joinToString(" · ")
+}
+
+@Composable
+fun rememberRelativeTime(updatedAt: Long): String {
+    val text by produceState(initialValue = relativeTime(updatedAt), key1 = updatedAt) {
+        while (true) {
+            value = relativeTime(updatedAt)
+            delay(500L)
+        }
+    }
+    return text
+}
+
+fun relativeTime(at: Long): String {
+    val diff = System.currentTimeMillis() - at
+    return when {
+        diff < 3000 -> "только что"
+        diff < 60_000 -> "${diff / 1000} сек назад"
+        diff < 3_600_000 -> "${diff / 60_000} мин назад"
+        diff < 86_400_000 -> "${diff / 3_600_000} ч назад"
+        else -> SimpleDateFormat("dd.MM HH:mm", Locale.getDefault()).format(Date(at))
+    }
+}

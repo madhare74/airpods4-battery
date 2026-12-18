@@ -1,0 +1,50 @@
+name: Build APK
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Make gradlew executable
+        run: chmod +x ./gradlew
+
+      - name: Unit tests
+        run: ./gradlew testDebugUnitTest --stacktrace
+
+      - name: Build debug APK
+        run: ./gradlew assembleDebug --stacktrace
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: airpods4-battery-debug-apk
+          path: app/build/outputs/apk/debug/*.apk
+
+      - name: Publish release v1.0.0
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view v1.0.0 >/dev/null 2>&1; then
+            gh release upload v1.0.0 app/build/outputs/apk/debug/app-debug.apk --clobber
+          else
+            gh release create v1.0.0 app/build/outputs/apk/debug/app-debug.apk \
+              --title "AirPods Battery 1.0" \
+              --notes "Первый релиз: заряд AirPods 3 / 4 / 4 ANC (левый, правый, кейс) по запросу. Экран приложения и виджет 4×1 с тихим обновлением. APK собран в GitHub Actions, подписан debug-ключом." \
+              --latest
+          fi

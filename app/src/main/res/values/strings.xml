@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">AirPods Battery</string>
+    <string name="widget_description">Заряд AirPods: левый и правый наушник, зарядный кейс</string>
+    <string name="widget_label_left">Левый</string>
+    <string name="widget_label_right">Правый</string>
+    <string name="widget_label_case">Кейс</string>
+    <string name="widget_refresh">Обновить</string>
+</resources>
