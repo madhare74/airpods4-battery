@@ -8,6 +8,7 @@ import ru.airpodsbattery.app.model.PodModel
 object BatteryStore {
     private const val PREFS = "airpods_battery"
     private const val KEY_MODEL = "model"
+    private const val KEY_DEVICE_NAME = "device_name"
     private const val KEY_LEFT = "left"
     private const val KEY_RIGHT = "right"
     private const val KEY_CASE = "case"
@@ -24,6 +25,7 @@ object BatteryStore {
     fun save(context: Context, snapshot: AirPodsSnapshot) {
         prefs(context).edit()
             .putString(KEY_MODEL, snapshot.model.name)
+            .putString(KEY_DEVICE_NAME, snapshot.deviceName)
             .putInt(KEY_LEFT, snapshot.leftPercent ?: NO_VALUE)
             .putInt(KEY_RIGHT, snapshot.rightPercent ?: NO_VALUE)
             .putInt(KEY_CASE, snapshot.casePercent ?: NO_VALUE)
@@ -60,6 +62,7 @@ object BatteryStore {
             bothInCase = p.getBoolean(KEY_BOTH_IN_CASE, false),
             caseLid = lid,
             updatedAt = p.getLong(KEY_UPDATED_AT, 0L),
+            deviceName = p.getString(KEY_DEVICE_NAME, null),
         )
     }
 

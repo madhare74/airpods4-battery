@@ -9,8 +9,14 @@ import androidx.activity.compose.setContent
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import ru.airpodsbattery.app.data.BatteryStore
 import ru.airpodsbattery.app.model.AirPodsSnapshot
+import ru.airpodsbattery.app.scan.AapBatteryClient
 import ru.airpodsbattery.app.scan.AirPodsScanner
 import ru.airpodsbattery.app.scan.ScanAccumulator
 import ru.airpodsbattery.app.scan.hasScanPermissions
@@ -26,11 +32,12 @@ data class QuickScanState(
 
 /**
  * «Тихое обновление» из виджета: прозрачное окно с небольшой карточкой,
- * сканирует AirPods несколько секунд, обновляет виджет и закрывается.
- * Не является фоновой службой.
+ * сначала пробует прямое подключение AAP (Android 17+), затем BLE-скан,
+ * обновляет виджет и закрывается. Не является фоновой службой.
  */
 class QuickScanActivity : ComponentActivity() {
     private val handler = Handler(Looper.getMainLooper())
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val scanner = AirPodsScanner(this)
     private var accumulator = ScanAccumulator()
     private var state by mutableStateOf(QuickScanState())
@@ -54,6 +61,22 @@ class QuickScanActivity : ComponentActivity() {
             handler.postDelayed({ finishIfNeeded() }, 1600)
             return
         }
+
+        scope.launch {
+            val aap = AapBatteryClient.readBattery(this@QuickScanActivity)
+            val snapshot = aap.snapshot
+            if (snapshot != null) {
+                BatteryStore.save(this@QuickScanActivity, snapshot)
+                BatteryWidgetProvider.updateAll(this@QuickScanActivity)
+                state = QuickScanState(snapshot = snapshot, done = true)
+                handler.postDelayed({ finishIfNeeded() }, 900)
+            } else if (!isFinishing && !isDestroyed) {
+                startBleScan()
+            }
+        }
+    }
+
+    private fun startBleScan() {
         val started = scanner.start(
             onAd = { ad ->
                 val snapshot = accumulator.merge(ad)
@@ -72,6 +95,7 @@ class QuickScanActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        scope.cancel()
         handler.removeCallbacksAndMessages(null)
         scanner.stop()
         super.onDestroy()

@@ -131,7 +131,7 @@ private fun ScanContent(state: UiState) {
         }
         if (!state.scanning && state.diagnostics != null) {
             Spacer(Modifier.height(12.dp))
-            DiagnosticsCard(state.diagnostics, state.locationEnabled)
+            DiagnosticsCard(state.diagnostics, state.locationEnabled, state.aapStatus)
         }
     } else {
         DeviceHeader(snapshot, state.scanning)
@@ -175,7 +175,7 @@ private fun DeviceHeader(snapshot: AirPodsSnapshot, scanning: Boolean) {
     ) {
         Column(Modifier.weight(1f)) {
             Text(
-                snapshot.model.displayName,
+                snapshot.title,
                 fontSize = 21.sp,
                 fontWeight = FontWeight.Bold,
                 color = TextPrimary,
@@ -394,10 +394,10 @@ fun relativeTime(at: Long): String {
 }
 
 @Composable
-private fun DiagnosticsCard(diagnostics: ScanDiagnostics, locationEnabled: Boolean?) {
+private fun DiagnosticsCard(diagnostics: ScanDiagnostics, locationEnabled: Boolean?, aapStatus: String?) {
     val context = LocalContext.current
-    val report = remember(diagnostics, locationEnabled) {
-        buildDiagnosticsReport(diagnostics, locationEnabled)
+    val report = remember(diagnostics, locationEnabled, aapStatus) {
+        buildDiagnosticsReport(diagnostics, locationEnabled, aapStatus)
     }
     val copyReport = {
         try {
@@ -449,6 +449,15 @@ private fun DiagnosticsCard(diagnostics: ScanDiagnostics, locationEnabled: Boole
             }
             Text(
                 "Типы сообщений Apple: $types",
+                fontSize = 12.sp,
+                color = TextSecondary,
+                lineHeight = 17.sp,
+            )
+        }
+        if (aapStatus != null) {
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "Прямое подключение к AirPods (AAP): $aapStatus",
                 fontSize = 12.sp,
                 color = TextSecondary,
                 lineHeight = 17.sp,
@@ -512,8 +521,9 @@ private fun DiagnosticsCard(diagnostics: ScanDiagnostics, locationEnabled: Boole
     }
 }
 
-private fun buildDiagnosticsReport(d: ScanDiagnostics, locationEnabled: Boolean?): String = buildString {
+private fun buildDiagnosticsReport(d: ScanDiagnostics, locationEnabled: Boolean?, aapStatus: String?): String = buildString {
     appendLine("AirPods Battery — диагностика")
+    if (aapStatus != null) appendLine("Прямое подключение (AAP): $aapStatus")
     appendLine("BLE-устройств рядом: ${d.allResults}")
     appendLine("Пакетов Apple (0x004C): ${d.appleAds}")
     appendLine("Распознано пакетов AirPods: ${d.parsedAds}")

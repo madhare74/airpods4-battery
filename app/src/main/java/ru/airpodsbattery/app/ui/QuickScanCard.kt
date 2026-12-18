@@ -59,7 +59,7 @@ fun QuickScanCard(state: QuickScanState, onDismiss: () -> Unit) {
                 }
                 Text(
                     text = when {
-                        snapshot != null -> snapshot.model.displayName
+                        snapshot != null -> snapshot.title
                         state.message != null -> state.message
                         else -> "Поиск AirPods…"
                     },

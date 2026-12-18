@@ -21,7 +21,7 @@ object WidgetUpdater {
 
         views.setTextViewText(
             R.id.widget_title,
-            saved?.model?.displayName ?: context.getString(R.string.app_name),
+            saved?.title ?: context.getString(R.string.app_name),
         )
         views.setTextViewText(
             R.id.widget_time,

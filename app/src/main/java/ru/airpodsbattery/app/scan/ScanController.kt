@@ -7,6 +7,12 @@ import android.os.Looper
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import ru.airpodsbattery.app.data.BatteryStore
 import ru.airpodsbattery.app.model.AirPodsSnapshot
 import ru.airpodsbattery.app.widget.BatteryWidgetProvider
@@ -18,6 +24,7 @@ data class UiState(
     val notFound: Boolean = false,
     val diagnostics: ScanDiagnostics? = null,
     val locationEnabled: Boolean? = null,
+    val aapStatus: String? = null,
 )
 
 fun isLocationEnabled(context: Context): Boolean = try {
@@ -30,8 +37,10 @@ class ScanController(context: Context) {
     private val appContext = context.applicationContext
     private val scanner = AirPodsScanner(appContext)
     private val handler = Handler(Looper.getMainLooper())
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var accumulator = ScanAccumulator()
     private var stopRunnable: Runnable? = null
+    private var scanJob: Job? = null
 
     var state by mutableStateOf(UiState(snapshot = BatteryStore.load(appContext)))
         private set
@@ -50,14 +59,44 @@ class ScanController(context: Context) {
         }
 
         accumulator = ScanAccumulator()
-        var firstAdHandled = false
         state = state.copy(
             scanning = true,
             error = null,
             notFound = false,
             diagnostics = null,
+            aapStatus = null,
             locationEnabled = isLocationEnabled(appContext),
         )
+
+        // Шаг 1: прямое подключение AAP (Android 17+, сопряжённые AirPods) — точность 1%.
+        // Шаг 2 (если AAP не сработал): обычный BLE-скан рекламы.
+        scanJob?.cancel()
+        scanJob = scope.launch {
+            val aap = AapBatteryClient.readBattery(appContext)
+            if (!state.scanning) return@launch
+            val snapshot = aap.snapshot
+            if (snapshot != null) {
+                BatteryStore.save(appContext, snapshot)
+                BatteryWidgetProvider.updateAll(appContext)
+                state = state.copy(
+                    scanning = false,
+                    snapshot = snapshot,
+                    notFound = false,
+                    aapStatus = aap.note,
+                    locationEnabled = isLocationEnabled(appContext),
+                )
+            } else {
+                state = state.copy(aapStatus = aap.note)
+                startBleScan()
+            }
+        }
+    }
+
+    private fun startBleScan() {
+        if (!state.scanning) return
+        accumulator = ScanAccumulator()
+        var firstAdHandled = false
+        state = state.copy(diagnostics = null)
 
         val stopTask = Runnable {
             stopRunnable = null
@@ -97,6 +136,8 @@ class ScanController(context: Context) {
     }
 
     fun release() {
+        scanJob?.cancel()
+        scope.cancel()
         stopRunnable?.let { handler.removeCallbacks(it) }
         stopRunnable = null
         scanner.stop()
