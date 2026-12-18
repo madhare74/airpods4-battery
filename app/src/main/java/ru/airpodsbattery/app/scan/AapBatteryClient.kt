@@ -35,8 +35,8 @@ object AapBatteryClient {
     private const val PSM_AAP = 0x1001
     private const val SOCKET_TYPE_L2CAP = 3
     private const val CONNECT_TIMEOUT_MS = 3000L
-    private const val READ_TIMEOUT_MS = 3500L
-    private const val GRACE_AFTER_BATTERY_MS = 500L
+    private const val READ_TIMEOUT_MS = 6000L
+    private const val GRACE_AFTER_BATTERY_MS = 600L
 
     // Connect (handshake) + включение уведомлений + InitExt — как в CAPod (DefaultAapDeviceProfile)
     private val HANDSHAKE = byteArrayOf(
@@ -126,48 +126,92 @@ object AapBatteryClient {
             var budRole: Int? = null
             var modelNumber: String? = null
             var graceScheduled = false
+            var notificationsResent = false
+            val exchange = mutableListOf<String>()
+            var reads = 0
+            var endReason = "таймаут ${READ_TIMEOUT_MS} мс"
 
             val input = socket.inputStream
             val buf = ByteArray(2048)
             while (true) {
                 val len = try {
                     input.read(buf)
-                } catch (_: Exception) {
+                } catch (e: Exception) {
+                    endReason = "обрыв чтения: ${e.javaClass.simpleName}"
                     break
                 }
-                if (len <= 0) break
-                val message = AapProtocol.parseMessage(buf.copyOfRange(0, len)) ?: continue
-                when (message.commandType) {
-                    AapProtocol.CMD_BATTERY_INFO -> {
-                        val entries = AapProtocol.parseBattery(message.payload)
-                        if (entries.isNotEmpty()) {
-                            entries.forEach { batteries[it.type] = it }
-                            if (!graceScheduled) {
-                                graceScheduled = true
-                                scheduler.schedule(closeTask, GRACE_AFTER_BATTERY_MS, TimeUnit.MILLISECONDS)
+                if (len < 0) {
+                    endReason = "поток закрыт наушниками"
+                    break
+                }
+                if (len == 0) continue
+                reads++
+                val raw = buf.copyOfRange(0, len)
+                if (exchange.size < 8) exchange += describeFrame(raw)
+
+                val packetType = AapProtocol.readLe16(raw, 0)
+                when (packetType) {
+                    AapProtocol.PACKET_TYPE_MESSAGE -> {
+                        val message = AapProtocol.parseMessage(raw) ?: continue
+                        when (message.commandType) {
+                            AapProtocol.CMD_BATTERY_INFO -> {
+                                val entries = AapProtocol.parseBattery(message.payload)
+                                if (entries.isNotEmpty()) {
+                                    entries.forEach { batteries[it.type] = it }
+                                    if (!graceScheduled) {
+                                        graceScheduled = true
+                                        scheduler.schedule(closeTask, GRACE_AFTER_BATTERY_MS, TimeUnit.MILLISECONDS)
+                                    }
+                                }
+                            }
+
+                            AapProtocol.CMD_EAR_DETECTION -> {
+                                AapProtocol.parseEarDetection(message.payload)?.let {
+                                    primaryPlacement = it.primary
+                                    secondaryPlacement = it.secondary
+                                }
+                            }
+
+                            AapProtocol.CMD_BUD_ROLE -> {
+                                budRole = AapProtocol.parseBudRole(message.payload) ?: budRole
+                            }
+
+                            AapProtocol.CMD_INFORMATION -> {
+                                modelNumber = AapProtocol.parseDeviceInfoModelNumber(message.payload) ?: modelNumber
                             }
                         }
                     }
 
-                    AapProtocol.CMD_EAR_DETECTION -> {
-                        AapProtocol.parseEarDetection(message.payload)?.let {
-                            primaryPlacement = it.primary
-                            secondaryPlacement = it.secondary
+                    0x0001 -> { // Connect Response: status le16 по смещению 4
+                        val status = if (raw.size >= 6) AapProtocol.readLe16(raw, 4) else -1
+                        if (status != 0) {
+                            endReason = "ConnectResponse status=$status"
+                        } else if (!notificationsResent && batteries.isEmpty()) {
+                            // На случай, если ранние уведомления потерялись до готовности сессии
+                            notificationsResent = true
+                            try {
+                                out.write(NOTIFY_1)
+                                out.write(NOTIFY_2)
+                                out.flush()
+                            } catch (_: Exception) {
+                            }
                         }
                     }
 
-                    AapProtocol.CMD_BUD_ROLE -> {
-                        budRole = AapProtocol.parseBudRole(message.payload) ?: budRole
-                    }
-
-                    AapProtocol.CMD_INFORMATION -> {
-                        modelNumber = AapProtocol.parseDeviceInfoModelNumber(message.payload) ?: modelNumber
+                    0x0002 -> { // Disconnect от наушников
+                        val status = if (raw.size >= 6) AapProtocol.readLe16(raw, 4) else -1
+                        endReason = "Disconnect от AirPods (status=$status)"
                     }
                 }
             }
 
             if (batteries.isEmpty()) {
-                return@withContext AapReadResult(null, "AirPods подключились, но не прислали данные о заряде")
+                val summary = buildString {
+                    append("подключение OK, но батареи нет; ответов: $reads")
+                    if (exchange.isNotEmpty()) append(" [${exchange.joinToString(", ")}]")
+                    append("; конец: $endReason")
+                }
+                return@withContext AapReadResult(null, summary.take(320))
             }
             val snapshot = buildSnapshot(
                 batteries = batteries,
@@ -244,6 +288,25 @@ object AapBatteryClient {
         adapter.isEnabled
     } catch (_: SecurityException) {
         false
+    }
+
+    private fun describeFrame(raw: ByteArray): String {
+        if (raw.size < 4) return "len=${raw.size}"
+        val packetType = AapProtocol.readLe16(raw, 0)
+        return when (packetType) {
+            0x0001 -> "ConnectResp(status=${if (raw.size >= 6) AapProtocol.readLe16(raw, 4) else -1})"
+            0x0002 -> "Disconnect(status=${if (raw.size >= 6) AapProtocol.readLe16(raw, 4) else -1})"
+            0x0003 -> "DisconnectResp"
+            AapProtocol.PACKET_TYPE_MESSAGE -> {
+                if (raw.size >= 6) {
+                    "Msg(cmd=0x%04X,len=%d)".format(AapProtocol.readLe16(raw, 4), raw.size)
+                } else {
+                    "Msg(len=${raw.size})"
+                }
+            }
+
+            else -> "type=0x%04X,len=%d".format(packetType, raw.size)
+        }
     }
 
     /**

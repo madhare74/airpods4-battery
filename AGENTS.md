@@ -20,6 +20,7 @@ Android-приложение «AirPods Battery» для Samsung Galaxy S24 Ultra
 1. **Прямое подключение AAP (основной, с v2.0, исправлено в v2.0.1).** Если есть сопряжённые classic-устройства с именем, содержащим «AirPods», приложение открывает BR/EDR L2CAP CoC сокет на PSM `0x1001` и шлёт handshake + notification enable + InitExt, затем читает сообщения: батарея (команда `0x0004`, точность 1%), ear detection (`0x0006`), bud role (`0x0008`), information (`0x001D`, номер модели). Сокет закрывается сразу после чтения — никаких фоновых соединений. Код: `scan/AapBatteryClient.kt`, чистый разбор: `protocol/AapProtocol.kt`.
    - **Важно про сокет:** публичный `BluetoothSocketSettings` (API 36+) поддерживает только LE PSM 128..255 и PSM `0x1001` отклоняет. Поэтому используется скрытый метод `BluetoothDevice.createInsecureL2capSocket(int)` через `l2cap/HiddenApiBypass.kt` (`setExemptions("Landroid/bluetooth/")`), как в CAPod. Файлы `l2cap/ArtMirror.kt`, `l2cap/NeverCall.java`, `l2cap/HiddenApiBypass.kt` — из LSPosed/AndroidHiddenApiBypass (Apache 2.0), не менять без причины.
    - Ошибки создания сокета возвращать текстом в `AapReadResult.note` (видно в диагностике).
+   - В v2.0.2 сокет открылся, но AirPods не прислали батарею за 3,5 с. Сейчас окно чтения 6 с, после ConnectResponse (status=0) повторно отправляются NOTIFY_1/NOTIFY_2, а в note при неудаче пишется сводка: число ответов, разобранные кадры (`ConnectResp`, `Msg(cmd=0x0004,len=..)`, `Disconnect`), причина завершения (таймаут / поток закрыт / обрыв чтения).
 2. **BLE-реклама (запасной).** Если AAP недоступен (Android < 17, нет сопряжённых AirPods, сокет не открылся) — обычный BLE-скан рекламы Apple.
 
 ## Протокол BLE-рекламы
@@ -54,7 +55,7 @@ Android-приложение «AirPods Battery» для Samsung Galaxy S24 Ultra
 - Шаги: `./gradlew testDebugUnitTest` → `./gradlew assembleDebug` → артефакт → релиз через `gh release` (`GH_TOKEN`).
 - Локально на этой машине JDK/Android SDK нет; проверка — только через Actions: `gh run watch <id> --repo madhare74/airpods4-battery --exit-status`.
 - `gradlew` в индексе git должен иметь режим `100755` (`git update-index --chmod=+x gradlew`); переводы строк — `.gitattributes` (`gradlew` LF, `*.bat` CRLF).
-- Релиз сейчас привязан к тегу `v2.0.1` в workflow. При выпуске новой версии: поднять `versionCode`/`versionName` в `app/build.gradle.kts` и поменять тег/название релиза в `.github/workflows/android.yml`.
+- Релиз сейчас привязан к тегу `v2.0.2` в workflow. При выпуске новой версии: поднять `versionCode`/`versionName` в `app/build.gradle.kts` и поменять тег/название релиза в `.github/workflows/android.yml`.
 - APK отдаётся пользователю только как asset релиза: https://github.com/madhare74/airpods4-battery/releases/latest
 
 ## Сканер BLE (важно)
