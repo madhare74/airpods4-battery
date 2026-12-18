@@ -63,35 +63,49 @@ class QuickScanActivity : ComponentActivity() {
         }
 
         scope.launch {
-            val aap = AapBatteryClient.readBattery(this@QuickScanActivity)
-            val snapshot = aap.snapshot
-            if (snapshot != null) {
-                BatteryStore.save(this@QuickScanActivity, snapshot)
-                BatteryWidgetProvider.updateAll(this@QuickScanActivity)
-                state = QuickScanState(snapshot = snapshot, done = true)
-                handler.postDelayed({ finishIfNeeded() }, 900)
-            } else if (!isFinishing && !isDestroyed) {
-                startBleScan()
+            try {
+                val aap = AapBatteryClient.readBattery(this@QuickScanActivity)
+                val snapshot = aap.snapshot
+                if (snapshot != null) {
+                    BatteryStore.save(this@QuickScanActivity, snapshot)
+                    BatteryWidgetProvider.updateAll(this@QuickScanActivity)
+                    state = QuickScanState(snapshot = snapshot, done = true)
+                    handler.postDelayed({ finishIfNeeded() }, 600)
+                } else if (!isFinishing && !isDestroyed) {
+                    startBleScan()
+                }
+            } catch (t: Throwable) {
+                showError("Ошибка: ${t.javaClass.simpleName}: ${t.message}")
             }
         }
     }
 
     private fun startBleScan() {
-        val started = scanner.start(
-            onAd = { ad ->
-                val snapshot = accumulator.merge(ad)
-                BatteryStore.save(this, snapshot)
-                BatteryWidgetProvider.updateAll(this)
-                state = state.copy(snapshot = snapshot)
-                handler.postDelayed({ finishScan() }, 1200)
-            },
-        )
+        val started = try {
+            scanner.start(
+                onAd = { ad ->
+                    val snapshot = accumulator.merge(ad)
+                    BatteryStore.save(this, snapshot)
+                    BatteryWidgetProvider.updateAll(this)
+                    state = state.copy(snapshot = snapshot)
+                    handler.postDelayed({ finishScan() }, 1200)
+                },
+            )
+        } catch (t: Throwable) {
+            showError("Ошибка сканирования: ${t.javaClass.simpleName}: ${t.message}")
+            return
+        }
         if (!started) {
-            state = QuickScanState(message = "Не удалось запустить сканирование")
-            handler.postDelayed({ finishIfNeeded() }, 1600)
+            showError("Не удалось запустить сканирование")
             return
         }
         handler.postDelayed({ finishScan() }, SCAN_DURATION_MS)
+    }
+
+    private fun showError(message: String) {
+        if (isFinishing || isDestroyed) return
+        state = QuickScanState(message = message)
+        handler.postDelayed({ finishIfNeeded() }, 2600)
     }
 
     override fun onDestroy() {

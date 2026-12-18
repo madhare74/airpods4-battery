@@ -36,15 +36,15 @@ jobs:
           name: airpods4-battery-debug-apk
           path: app/build/outputs/apk/debug/*.apk
 
-      - name: Publish release v2.0.2
+      - name: Publish release v2.1.0
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if gh release view v2.0.2 >/dev/null 2>&1; then
-            gh release upload v2.0.2 app/build/outputs/apk/debug/app-debug.apk --clobber
+          if gh release view v2.1.0 >/dev/null 2>&1; then
+            gh release upload v2.1.0 app/build/outputs/apk/debug/app-debug.apk --clobber
           else
-            gh release create v2.0.2 app/build/outputs/apk/debug/app-debug.apk \
-              --title "AirPods Battery 2.0.2" \
-              --notes "Версия 2.0.2: окно чтения AAP увеличено до 6 с, повторная отправка запроса уведомлений после Connect Response, подробная диагностика AAP-обмена (какие пакеты и команды пришли, статус подключения, причина завершения). APK собран в GitHub Actions, подписан debug-ключом." \
+            gh release create v2.1.0 app/build/outputs/apk/debug/app-debug.apk \
+              --title "AirPods Battery 2.1" \
+              --notes "Версия 2.1: быстрее обновление (AAP-сессия закрывается через 150 мс после получения батареи), новый вид карточек без кривых переносов, защита тихого обновления от ошибок и карточка «Последняя ошибка приложения» на случай сбоя. APK собран в GitHub Actions, подписан debug-ключом." \
               --latest
           fi

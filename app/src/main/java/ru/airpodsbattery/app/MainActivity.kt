@@ -96,5 +96,6 @@ private fun MainScreen() {
                 permissionLauncher.launch(neededPermissions)
             }
         },
+        onDismissCrash = { controller.clearLastCrash() },
     )
 }

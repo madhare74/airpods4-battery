@@ -13,6 +13,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import ru.airpodsbattery.app.App
 import ru.airpodsbattery.app.data.BatteryStore
 import ru.airpodsbattery.app.model.AirPodsSnapshot
 import ru.airpodsbattery.app.widget.BatteryWidgetProvider
@@ -25,6 +26,7 @@ data class UiState(
     val diagnostics: ScanDiagnostics? = null,
     val locationEnabled: Boolean? = null,
     val aapStatus: String? = null,
+    val lastCrash: String? = null,
 )
 
 fun isLocationEnabled(context: Context): Boolean = try {
@@ -42,10 +44,20 @@ class ScanController(context: Context) {
     private var stopRunnable: Runnable? = null
     private var scanJob: Job? = null
 
-    var state by mutableStateOf(UiState(snapshot = BatteryStore.load(appContext)))
+    var state by mutableStateOf(
+        UiState(
+            snapshot = BatteryStore.load(appContext),
+            lastCrash = App.lastCrash(appContext),
+        ),
+    )
         private set
 
     fun isBluetoothEnabled(): Boolean = scanner.isBluetoothEnabled()
+
+    fun clearLastCrash() {
+        App.clearLastCrash(appContext)
+        state = state.copy(lastCrash = null)
+    }
 
     fun scan() {
         if (state.scanning) return

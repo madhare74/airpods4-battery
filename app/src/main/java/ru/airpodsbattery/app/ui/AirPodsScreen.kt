@@ -57,6 +57,7 @@ fun AirPodsScreen(
     onScanClick: () -> Unit,
     onRequestPermissions: () -> Unit,
     onEnableBluetooth: () -> Unit,
+    onDismissCrash: () -> Unit,
 ) {
     Column(
         modifier = Modifier
@@ -94,6 +95,11 @@ fun AirPodsScreen(
             else -> ScanContent(state)
         }
 
+        if (state.lastCrash != null) {
+            Spacer(Modifier.height(12.dp))
+            LastCrashCard(state.lastCrash, onDismissCrash)
+        }
+
         Spacer(Modifier.height(20.dp))
 
         if (hasPermissions && bluetoothEnabled) {
@@ -101,7 +107,7 @@ fun AirPodsScreen(
             Spacer(Modifier.height(12.dp))
         }
         Text(
-            text = "Проценты приходят шагом 10%. Заряд кейса виден, когда наушники его передают.",
+            text = "Заряд по прямому подключению — с точностью 1%, по BLE-рекламе — шаг 10%.",
             fontSize = 11.sp,
             color = TextMuted,
             textAlign = TextAlign.Center,
@@ -208,41 +214,52 @@ private fun BatteryCard(title: String, percent: Int?, status: String, charging: 
             .border(1.dp, CardStroke, RoundedCornerShape(24.dp))
             .padding(horizontal = 18.dp, vertical = 16.dp),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-            Text(
-                title,
-                fontSize = 15.sp,
-                fontWeight = FontWeight.Medium,
-                color = TextPrimary,
-                modifier = Modifier.weight(1f),
-            )
-            Text(
-                status,
-                fontSize = 12.sp,
-                color = if (charging) AccentGreen else TextSecondary,
-                fontWeight = if (charging) FontWeight.SemiBold else FontWeight.Normal,
-            )
-        }
-        Spacer(Modifier.height(8.dp))
-        Row(verticalAlignment = Alignment.Bottom) {
-            Text(
-                text = percent?.toString() ?: "—",
-                fontSize = 42.sp,
-                fontWeight = FontWeight.Bold,
-                color = TextPrimary,
-                lineHeight = 44.sp,
-            )
-            if (percent != null) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "%",
-                    fontSize = 20.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = TextSecondary,
-                    modifier = Modifier.padding(start = 2.dp, bottom = 6.dp),
+                    text = title,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = TextPrimary,
+                    maxLines = 1,
                 )
+                if (status.isNotBlank()) {
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = status,
+                        fontSize = 12.sp,
+                        color = if (charging) AccentGreen else TextSecondary,
+                        fontWeight = if (charging) FontWeight.SemiBold else FontWeight.Normal,
+                        lineHeight = 16.sp,
+                        maxLines = 2,
+                    )
+                }
+            }
+            Spacer(Modifier.width(12.dp))
+            Row(verticalAlignment = Alignment.Bottom) {
+                Text(
+                    text = percent?.toString() ?: "—",
+                    fontSize = 40.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = TextPrimary,
+                    lineHeight = 42.sp,
+                    maxLines = 1,
+                )
+                if (percent != null) {
+                    Text(
+                        text = "%",
+                        fontSize = 19.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = TextSecondary,
+                        modifier = Modifier.padding(start = 2.dp, bottom = 6.dp),
+                    )
+                }
             }
         }
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(12.dp))
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -258,6 +275,67 @@ private fun BatteryCard(title: String, percent: Int?, status: String, charging: 
                         .clip(RoundedCornerShape(3.dp))
                         .background(batteryColor(percent)),
                 )
+            }
+        }
+    }
+}
+
+@Composable
+private fun LastCrashCard(crash: String, onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(24.dp))
+            .background(CardColor)
+            .border(1.dp, Color(0xFF4A2A2E), RoundedCornerShape(24.dp))
+            .padding(18.dp),
+    ) {
+        Text(
+            "Последняя ошибка приложения",
+            fontSize = 15.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = TextPrimary,
+        )
+        Spacer(Modifier.height(6.dp))
+        Text(
+            text = crash.take(700),
+            fontSize = 10.sp,
+            color = TextSecondary,
+            fontFamily = FontFamily.Monospace,
+            lineHeight = 14.sp,
+        )
+        Spacer(Modifier.height(10.dp))
+        Row {
+            Button(
+                onClick = {
+                    try {
+                        val clipboard = context.getSystemService(ClipboardManager::class.java)
+                        clipboard?.setPrimaryClip(ClipData.newPlainText("AirPods Battery crash", crash))
+                        Toast.makeText(context, "Ошибка скопирована", Toast.LENGTH_SHORT).show()
+                    } catch (_: Exception) {
+                    }
+                },
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                shape = RoundedCornerShape(10.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = Color(0xFF2A3242),
+                    contentColor = TextPrimary,
+                ),
+            ) {
+                Text("Скопировать", fontSize = 12.sp, fontWeight = FontWeight.Medium)
+            }
+            Spacer(Modifier.width(8.dp))
+            Button(
+                onClick = onDismiss,
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                shape = RoundedCornerShape(10.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = Color(0xFF2A3242),
+                    contentColor = TextPrimary,
+                ),
+            ) {
+                Text("Скрыть", fontSize = 12.sp, fontWeight = FontWeight.Medium)
             }
         }
     }
@@ -367,7 +445,6 @@ private fun caseStatus(snapshot: AirPodsSnapshot): String {
         LidState.NOT_IN_CASE -> parts += "кейс не рядом"
         LidState.UNKNOWN -> Unit
     }
-    if (parts.isEmpty()) parts += if (snapshot.casePercent != null) "заряд кейса" else "нет данных"
     return parts.joinToString(" · ")
 }
 

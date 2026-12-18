@@ -55,7 +55,7 @@ Android-приложение «AirPods Battery» для Samsung Galaxy S24 Ultra
 - Шаги: `./gradlew testDebugUnitTest` → `./gradlew assembleDebug` → артефакт → релиз через `gh release` (`GH_TOKEN`).
 - Локально на этой машине JDK/Android SDK нет; проверка — только через Actions: `gh run watch <id> --repo madhare74/airpods4-battery --exit-status`.
 - `gradlew` в индексе git должен иметь режим `100755` (`git update-index --chmod=+x gradlew`); переводы строк — `.gitattributes` (`gradlew` LF, `*.bat` CRLF).
-- Релиз сейчас привязан к тегу `v2.0.2` в workflow. При выпуске новой версии: поднять `versionCode`/`versionName` в `app/build.gradle.kts` и поменять тег/название релиза в `.github/workflows/android.yml`.
+- Релиз сейчас привязан к тегу `v2.1.0` в workflow. При выпуске новой версии: поднять `versionCode`/`versionName` в `app/build.gradle.kts` и поменять тег/название релиза в `.github/workflows/android.yml`.
 - APK отдаётся пользователю только как asset релиза: https://github.com/madhare74/airpods4-battery/releases/latest
 
 ## Сканер BLE (важно)
@@ -73,6 +73,9 @@ Android-приложение «AirPods Battery» для Samsung Galaxy S24 Ultra
 - Парсер (`AirPodsParser`) не должен зависеть от Android SDK, чтобы работать в JVM-тестах.
 - Изменения парсеров сопровождать тестами: `AirPodsParserTest.kt` (6 тестов на реальных BLE-пакетах) и `AapProtocolTest.kt` (5 тестов на AAP-команды).
 - UI: тёмная тема, цвета и скругления — из `ui/Theme.kt`, без сторонних библиотек иконок и картинок.
+- Карточки батареи (`BatteryCard`): заголовок и статус — в левой колонке (заголовок `maxLines = 1`, статус до 2 строк), крупный процент — справа внизу, полоска — на всю ширину под ними. Не возвращать статус в одну строку с заголовком (раньше заголовок ломался по буквам). Пустой статус не показывать.
+- Необработанные исключения сохраняет `App` в SharedPreferences (`last_crash`) и показывает карточкой «Последняя ошибка приложения» с кнопками «Скопировать»/«Скрыть». В `QuickScanActivity` тело корутины и запуск BLE-скана обёрнуты в try/catch(Throwable) с показом текста ошибки в карточке.
+- После получения батареи по AAP сессия закрывается через `FAST_CLOSE_MS = 150 мс` (быстрое обновление), общий таймаут чтения 6 с — только для случая, когда батарея не пришла.
 - Не добавлять сеть, аналитику, рекламу, лишние разрешения.
 - Сообщения коммитов — по-английски, коротко, по сути изменения.
 

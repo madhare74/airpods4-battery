@@ -36,7 +36,8 @@ object AapBatteryClient {
     private const val SOCKET_TYPE_L2CAP = 3
     private const val CONNECT_TIMEOUT_MS = 3000L
     private const val READ_TIMEOUT_MS = 6000L
-    private const val GRACE_AFTER_BATTERY_MS = 600L
+    private const val GRACE_AFTER_BATTERY_MS = 500L
+    private const val FAST_CLOSE_MS = 150L
 
     // Connect (handshake) + включение уведомлений + InitExt — как в CAPod (DefaultAapDeviceProfile)
     private val HANDSHAKE = byteArrayOf(
@@ -126,6 +127,7 @@ object AapBatteryClient {
             var budRole: Int? = null
             var modelNumber: String? = null
             var graceScheduled = false
+            var fastCloseScheduled = false
             var notificationsResent = false
             val exchange = mutableListOf<String>()
             var reads = 0
@@ -158,7 +160,16 @@ object AapBatteryClient {
                                 val entries = AapProtocol.parseBattery(message.payload)
                                 if (entries.isNotEmpty()) {
                                     entries.forEach { batteries[it.type] = it }
-                                    if (!graceScheduled) {
+                                    val hasMain = batteries.keys.any {
+                                        it == AapProtocol.BATTERY_LEFT ||
+                                            it == AapProtocol.BATTERY_RIGHT ||
+                                            it == AapProtocol.BATTERY_SINGLE
+                                    }
+                                    if (hasMain && !fastCloseScheduled) {
+                                        // Основные данные получены — закрываем сессию почти сразу
+                                        fastCloseScheduled = true
+                                        scheduler.schedule(closeTask, FAST_CLOSE_MS, TimeUnit.MILLISECONDS)
+                                    } else if (!graceScheduled) {
                                         graceScheduled = true
                                         scheduler.schedule(closeTask, GRACE_AFTER_BATTERY_MS, TimeUnit.MILLISECONDS)
                                     }
