@@ -10,7 +10,7 @@ Android-приложение «AirPods Battery» для Samsung Galaxy S24 Ultra
 ## Концепция (не нарушать без явной просьбы пользователя)
 
 - **Только по запросу.** Никаких фоновых служб, foreground service, постоянных уведомлений, будильников, WorkManager и автозапуска.
-- Данные берутся только при открытии приложения (сканирование до 8 секунд) или при нажатии кнопки обновления на виджете.
+- Данные берутся только при открытии приложения (сканирование до 15 секунд, при находке завершается через 0,7 с) или при нажатии кнопки обновления на виджете.
 - Виджет 4×1 хранит последние сохранённые цифры и сам не обновляется. На виджете есть кнопка-стрелка «тихое обновление»: `QuickScanActivity` — прозрачное окно с маленькой карточкой, сканирует 2–6 секунд, сохраняет результат, обновляет виджет и закрывается. Это обычная Activity, не служба.
 - Долгий тап по виджету принадлежит лаунчеру Samsung, поэтому кнопка обновления — отдельный элемент на виджете.
 - Разрешения: только `BLUETOOTH_SCAN` (с `neverForLocation`) и `BLUETOOTH_CONNECT`. Геолокация, интернет, уведомления не запрашиваются.
@@ -47,7 +47,7 @@ Android-приложение «AirPods Battery» для Samsung Galaxy S24 Ultra
 - Шаги: `./gradlew testDebugUnitTest` → `./gradlew assembleDebug` → артефакт → релиз через `gh release` (`GH_TOKEN`).
 - Локально на этой машине JDK/Android SDK нет; проверка — только через Actions: `gh run watch <id> --repo madhare74/airpods4-battery --exit-status`.
 - `gradlew` в индексе git должен иметь режим `100755` (`git update-index --chmod=+x gradlew`); переводы строк — `.gitattributes` (`gradlew` LF, `*.bat` CRLF).
-- Релиз сейчас привязан к тегу `v1.1.0` в workflow. При выпуске новой версии: поднять `versionCode`/`versionName` в `app/build.gradle.kts` и поменять тег/название релиза в `.github/workflows/android.yml`.
+- Релиз сейчас привязан к тегу `v1.2.0` в workflow. При выпуске новой версии: поднять `versionCode`/`versionName` в `app/build.gradle.kts` и поменять тег/название релиза в `.github/workflows/android.yml`.
 - APK отдаётся пользователю только как asset релиза: https://github.com/madhare74/airpods4-battery/releases/latest
 
 ## Сканер BLE (важно)
@@ -55,7 +55,7 @@ Android-приложение «AirPods Battery» для Samsung Galaxy S24 Ultra
 - Аппаратный `ScanFilter` не использовать: `startScan(emptyList(), settings, callback)`, фильтрация по Company ID `0x004C` в коде. На Samsung офлоад-фильтр/батчинг теряет или задерживает пакеты AirPods (v1.0.0 не находила AirPods 3 именно из-за этого).
 - Обрабатывать оба колбэка: `onScanResult` и `onBatchScanResults`.
 - Пока идёт скан, каждые 400 мс вызывать `flushPendingScanResults(callback)` (в try/catch).
-- В `ScanDiagnostics` копить: всего BLE-результатов, пакетов Apple, распознанных, до 4 примеров hex-пакетов Apple, до 5 адресов устройств, код `onScanFailed`.
+- В `ScanDiagnostics` копить: всего BLE-результатов, пакетов Apple, распознанных, до 6 уникальных пакетов Apple (hex + адрес + RSSI + счётчик), счётчики типов сообщений Apple (`appleTypeCounts`), до 8 устройств, список сопряжённых classic-устройств, код `onScanFailed`.
 - При «не найдены» показывать карточку «Диагностика» с кнопкой копирования отчёта и подсказкой про включённую геолокацию (на Samsung она может требоваться без разрешения на геолокацию).
 
 ## Правила кода

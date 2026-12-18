@@ -29,7 +29,8 @@ class AirPodsScanner(context: Context) {
     private var onAd: ((ParsedAd) -> Unit)? = null
     private var onDiagnostics: ((ScanDiagnostics) -> Unit)? = null
     private var diagnostics = ScanDiagnostics()
-    private val seenSamples = LinkedHashSet<String>()
+    private val samplesByKey = LinkedHashMap<String, ApplePacketSample>()
+    private val typeCounts = LinkedHashMap<Int, Int>()
     private val seenDevices = LinkedHashSet<String>()
 
     fun isBluetoothEnabled(): Boolean = try {
@@ -55,7 +56,8 @@ class AirPodsScanner(context: Context) {
 
         this.onAd = onAd
         this.onDiagnostics = onDiagnostics
-        seenSamples.clear()
+        samplesByKey.clear()
+        typeCounts.clear()
         seenDevices.clear()
 
         val offloadFiltering = try {
@@ -71,6 +73,7 @@ class AirPodsScanner(context: Context) {
         diagnostics = ScanDiagnostics(
             offloadFilteringSupported = offloadFiltering,
             offloadBatchingSupported = offloadBatching,
+            bondedDevices = readBondedDevices(btAdapter),
         )
         onDiagnostics(diagnostics)
 
@@ -129,33 +132,73 @@ class AirPodsScanner(context: Context) {
         }
     }
 
+    private fun readBondedDevices(btAdapter: BluetoothAdapter): List<String> = try {
+        btAdapter.bondedDevices.orEmpty().mapNotNull { device ->
+            try {
+                val name = device.name?.takeIf { it.isNotBlank() } ?: "без имени"
+                "$name (${device.address})"
+            } catch (_: SecurityException) {
+                null
+            }
+        }
+    } catch (_: Exception) {
+        emptyList()
+    }
+
     private fun handleResult(result: ScanResult) {
         val record = result.scanRecord
         val appleData = record?.manufacturerSpecificData?.get(AirPodsParser.APPLE_COMPANY_ID)
         val parsed = appleData?.let { AirPodsParser.parseManufacturerData(it) }
-        val deviceSample = try {
-            "${result.device.address} (${result.rssi} dBm)"
+        val address = try {
+            result.device.address
         } catch (_: Exception) {
-            null
+            "?"
         }
+        val rssi = result.rssi
+        val deviceSample = "$address ($rssi dBm)"
+        val appleHex = appleData?.joinToString(" ") { "%02X".format(it.toInt() and 0xFF) }
+        val types = appleData?.let { messageTypes(it) }.orEmpty()
+
         mainHandler.post {
             if (!scanning) return@post
             var next = diagnostics.copy(allResults = diagnostics.allResults + 1)
-            if (deviceSample != null && seenDevices.size < DEVICE_SAMPLE_LIMIT && seenDevices.add(deviceSample)) {
+            if (seenDevices.size < DEVICE_SAMPLE_LIMIT && seenDevices.add(deviceSample)) {
                 next = next.copy(deviceSamples = seenDevices.toList())
             }
-            if (appleData != null) {
+            if (appleHex != null) {
                 next = next.copy(appleAds = next.appleAds + 1)
                 if (parsed != null) next = next.copy(parsedAds = next.parsedAds + 1)
-                val hex = appleData.joinToString(" ") { "%02X".format(it.toInt() and 0xFF) }
-                if (seenSamples.size < SAMPLE_LIMIT && seenSamples.add(hex)) {
-                    next = next.copy(appleSamples = seenSamples.toList())
+                types.forEach { type -> typeCounts[type] = (typeCounts[type] ?: 0) + 1 }
+                next = next.copy(appleTypeCounts = typeCounts.toMap())
+                val key = "$appleHex|$address"
+                val existing = samplesByKey[key]
+                if (existing != null) {
+                    samplesByKey[key] = existing.copy(rssi = rssi, count = existing.count + 1)
+                    next = next.copy(appleSamples = samplesByKey.values.toList())
+                } else if (samplesByKey.size < SAMPLE_LIMIT) {
+                    samplesByKey[key] = ApplePacketSample(hex = appleHex, address = address, rssi = rssi, count = 1)
+                    next = next.copy(appleSamples = samplesByKey.values.toList())
                 }
             }
             diagnostics = next
             onDiagnostics?.invoke(next)
             if (parsed != null) onAd?.invoke(parsed)
         }
+    }
+
+    private fun messageTypes(data: ByteArray): List<Int> {
+        val types = mutableListOf<Int>()
+        var offset = 0
+        while (offset + 2 <= data.size) {
+            val type = data[offset].toInt() and 0xFF
+            val length = data[offset + 1].toInt() and 0xFF
+            types += type
+            val nextOffset = offset + 2 + length
+            if (nextOffset > data.size) break
+            offset = nextOffset
+        }
+        if (types.isEmpty() && data.isNotEmpty()) types += data[0].toInt() and 0xFF
+        return types
     }
 
     @SuppressLint("MissingPermission")
@@ -178,7 +221,7 @@ class AirPodsScanner(context: Context) {
 
     companion object {
         private const val FLUSH_INTERVAL_MS = 400L
-        private const val SAMPLE_LIMIT = 4
-        private const val DEVICE_SAMPLE_LIMIT = 5
+        private const val SAMPLE_LIMIT = 6
+        private const val DEVICE_SAMPLE_LIMIT = 8
     }
 }

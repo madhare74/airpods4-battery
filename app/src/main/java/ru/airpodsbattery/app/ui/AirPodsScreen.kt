@@ -411,6 +411,18 @@ private fun DiagnosticsCard(diagnostics: ScanDiagnostics, locationEnabled: Boole
             color = TextSecondary,
             lineHeight = 17.sp,
         )
+        if (diagnostics.appleTypeCounts.isNotEmpty()) {
+            Spacer(Modifier.height(4.dp))
+            val types = diagnostics.appleTypeCounts.entries.joinToString(" · ") { (type, count) ->
+                "0x%02X ×%d".format(type, count)
+            }
+            Text(
+                "Типы сообщений Apple: $types",
+                fontSize = 12.sp,
+                color = TextSecondary,
+                lineHeight = 17.sp,
+            )
+        }
         if (locationEnabled == false) {
             Spacer(Modifier.height(8.dp))
             Text(
@@ -449,13 +461,22 @@ private fun DiagnosticsCard(diagnostics: ScanDiagnostics, locationEnabled: Boole
             Spacer(Modifier.height(2.dp))
             diagnostics.appleSamples.forEach { sample ->
                 Text(
-                    sample,
+                    "${sample.address} (${sample.rssi} dBm): ${sample.hex} ×${sample.count}",
                     fontSize = 10.sp,
                     color = TextSecondary,
                     fontFamily = FontFamily.Monospace,
                     lineHeight = 14.sp,
                 )
             }
+        }
+        if (diagnostics.bondedDevices.isNotEmpty()) {
+            Spacer(Modifier.height(8.dp))
+            Text(
+                "Сопряжённые устройства: ${diagnostics.bondedDevices.joinToString("; ")}",
+                fontSize = 11.sp,
+                color = TextMuted,
+                lineHeight = 15.sp,
+            )
         }
         Spacer(Modifier.height(10.dp))
         Button(
@@ -483,6 +504,13 @@ private fun buildDiagnosticsReport(d: ScanDiagnostics, locationEnabled: Boolean?
     appendLine("BLE-устройств рядом: ${d.allResults}")
     appendLine("Пакетов Apple (0x004C): ${d.appleAds}")
     appendLine("Распознано пакетов AirPods: ${d.parsedAds}")
+    if (d.appleTypeCounts.isNotEmpty()) {
+        appendLine(
+            "Типы сообщений Apple: " + d.appleTypeCounts.entries.joinToString(", ") { (type, count) ->
+                "0x%02X x%d".format(type, count)
+            },
+        )
+    }
     appendLine(
         "Геолокация включена: " + when (locationEnabled) {
             true -> "да"
@@ -495,9 +523,10 @@ private fun buildDiagnosticsReport(d: ScanDiagnostics, locationEnabled: Boolean?
             "аппаратный батчинг: ${if (d.offloadBatchingSupported) "да" else "нет"}",
     )
     d.lastErrorCode?.let { appendLine("Ошибка сканера: код $it") }
-    if (d.deviceSamples.isNotEmpty()) appendLine("Устройства: ${d.deviceSamples.joinToString("; ")}")
+    if (d.bondedDevices.isNotEmpty()) appendLine("Сопряжённые: ${d.bondedDevices.joinToString("; ")}")
+    if (d.deviceSamples.isNotEmpty()) appendLine("Устройства (первые): ${d.deviceSamples.joinToString("; ")}")
     if (d.appleSamples.isNotEmpty()) {
         appendLine("Пакеты Apple:")
-        d.appleSamples.forEach { appendLine(it) }
+        d.appleSamples.forEach { appendLine("${it.address} (${it.rssi} dBm): ${it.hex} x${it.count}") }
     }
 }.trim()

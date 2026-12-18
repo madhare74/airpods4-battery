@@ -50,6 +50,7 @@ class ScanController(context: Context) {
         }
 
         accumulator = ScanAccumulator()
+        var firstAdHandled = false
         state = state.copy(
             scanning = true,
             error = null,
@@ -58,23 +59,7 @@ class ScanController(context: Context) {
             locationEnabled = isLocationEnabled(appContext),
         )
 
-        val started = scanner.start(
-            onAd = { ad ->
-                val snapshot = accumulator.merge(ad)
-                BatteryStore.save(appContext, snapshot)
-                BatteryWidgetProvider.updateAll(appContext)
-                state = state.copy(snapshot = snapshot, notFound = false)
-            },
-            onDiagnostics = { diagnostics ->
-                state = state.copy(diagnostics = diagnostics)
-            },
-        )
-        if (!started) {
-            state = state.copy(scanning = false, error = "Не удалось запустить сканирование")
-            return
-        }
-
-        val runnable = Runnable {
+        val stopTask = Runnable {
             stopRunnable = null
             scanner.stop()
             val found = accumulator.current
@@ -85,8 +70,30 @@ class ScanController(context: Context) {
                 locationEnabled = isLocationEnabled(appContext),
             )
         }
-        stopRunnable = runnable
-        handler.postDelayed(runnable, SCAN_DURATION_MS)
+        stopRunnable = stopTask
+
+        val started = scanner.start(
+            onAd = { ad ->
+                val snapshot = accumulator.merge(ad)
+                BatteryStore.save(appContext, snapshot)
+                BatteryWidgetProvider.updateAll(appContext)
+                state = state.copy(snapshot = snapshot, notFound = false)
+                if (!firstAdHandled) {
+                    firstAdHandled = true
+                    handler.removeCallbacks(stopTask)
+                    handler.postDelayed(stopTask, EARLY_FINISH_MS)
+                }
+            },
+            onDiagnostics = { diagnostics ->
+                state = state.copy(diagnostics = diagnostics)
+            },
+        )
+        if (!started) {
+            stopRunnable = null
+            state = state.copy(scanning = false, error = "Не удалось запустить сканирование")
+            return
+        }
+        handler.postDelayed(stopTask, SCAN_DURATION_MS)
     }
 
     fun release() {
@@ -97,6 +104,7 @@ class ScanController(context: Context) {
     }
 
     companion object {
-        const val SCAN_DURATION_MS = 8000L
+        const val SCAN_DURATION_MS = 15000L
+        private const val EARLY_FINISH_MS = 700L
     }
 }
