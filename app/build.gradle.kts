@@ -5,7 +5,11 @@ plugins {
 
 android {
     namespace = "ru.airpodsbattery.app"
-    compileSdk = 37
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 1
+        }
+    }
 
     defaultConfig {
         applicationId = "ru.airpodsbattery.app"
