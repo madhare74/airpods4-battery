@@ -36,15 +36,15 @@ jobs:
           name: airpods4-battery-debug-apk
           path: app/build/outputs/apk/debug/*.apk
 
-      - name: Publish release v1.0.0
+      - name: Publish release v1.1.0
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if gh release view v1.0.0 >/dev/null 2>&1; then
-            gh release upload v1.0.0 app/build/outputs/apk/debug/app-debug.apk --clobber
+          if gh release view v1.1.0 >/dev/null 2>&1; then
+            gh release upload v1.1.0 app/build/outputs/apk/debug/app-debug.apk --clobber
           else
-            gh release create v1.0.0 app/build/outputs/apk/debug/app-debug.apk \
-              --title "AirPods Battery 1.0" \
-              --notes "Первый релиз: заряд AirPods 3 / 4 / 4 ANC (левый, правый, кейс) по запросу. Экран приложения и виджет 4×1 с тихим обновлением. APK собран в GitHub Actions, подписан debug-ключом." \
+            gh release create v1.1.0 app/build/outputs/apk/debug/app-debug.apk \
+              --title "AirPods Battery 1.1" \
+              --notes "Версия 1.1: сканер без аппаратного фильтра, принудительная выдача накопленных пакетов, обработка пакетных результатов, диагностика Bluetooth-поиска в приложении (включая проверку геолокации). APK собран в GitHub Actions, подписан debug-ключом." \
               --latest
           fi

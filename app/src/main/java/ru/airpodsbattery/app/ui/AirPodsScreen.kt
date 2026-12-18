@@ -1,5 +1,10 @@
 package ru.airpodsbattery.app.ui
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Intent
+import android.provider.Settings
+import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
@@ -21,10 +26,13 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -32,6 +40,7 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import ru.airpodsbattery.app.model.AirPodsSnapshot
 import ru.airpodsbattery.app.model.LidState
+import ru.airpodsbattery.app.scan.ScanDiagnostics
 import ru.airpodsbattery.app.scan.UiState
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -115,6 +124,10 @@ private fun ScanContent(state: UiState) {
                 actionLabel = null,
                 onAction = null,
             )
+        }
+        if (!state.scanning && state.diagnostics != null) {
+            Spacer(Modifier.height(12.dp))
+            DiagnosticsCard(state.diagnostics, state.locationEnabled)
         }
     } else {
         DeviceHeader(snapshot, state.scanning)
@@ -375,3 +388,116 @@ fun relativeTime(at: Long): String {
         else -> SimpleDateFormat("dd.MM HH:mm", Locale.getDefault()).format(Date(at))
     }
 }
+
+@Composable
+private fun DiagnosticsCard(diagnostics: ScanDiagnostics, locationEnabled: Boolean?) {
+    val context = LocalContext.current
+    val report = remember(diagnostics, locationEnabled) {
+        buildDiagnosticsReport(diagnostics, locationEnabled)
+    }
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(24.dp))
+            .background(CardColor)
+            .border(1.dp, CardStroke, RoundedCornerShape(24.dp))
+            .padding(18.dp),
+    ) {
+        Text("Диагностика", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = TextPrimary)
+        Spacer(Modifier.height(6.dp))
+        Text(
+            "Телефон увидел BLE-устройств: ${diagnostics.allResults} · пакетов Apple: ${diagnostics.appleAds} · распознано AirPods: ${diagnostics.parsedAds}",
+            fontSize = 12.sp,
+            color = TextSecondary,
+            lineHeight = 17.sp,
+        )
+        if (locationEnabled == false) {
+            Spacer(Modifier.height(8.dp))
+            Text(
+                "Геолокация выключена. На Samsung для BLE-поиска она иногда должна быть включена (разрешение на геолокацию приложению не нужно).",
+                fontSize = 12.sp,
+                color = BatteryYellow,
+                lineHeight = 17.sp,
+            )
+            Spacer(Modifier.height(8.dp))
+            Button(
+                onClick = {
+                    try {
+                        context.startActivity(
+                            Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                        )
+                    } catch (_: Exception) {
+                    }
+                },
+                shape = RoundedCornerShape(12.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = Color(0xFF2A3242),
+                    contentColor = TextPrimary,
+                ),
+            ) {
+                Text("Открыть настройки геолокации", fontSize = 13.sp, fontWeight = FontWeight.Medium)
+            }
+        }
+        diagnostics.lastErrorCode?.let {
+            Spacer(Modifier.height(6.dp))
+            Text("Ошибка сканера: код $it", fontSize = 12.sp, color = BatteryRed)
+        }
+        if (diagnostics.appleSamples.isNotEmpty()) {
+            Spacer(Modifier.height(8.dp))
+            Text("Пакеты Apple, которые увидел телефон:", fontSize = 11.sp, color = TextMuted)
+            Spacer(Modifier.height(2.dp))
+            diagnostics.appleSamples.forEach { sample ->
+                Text(
+                    sample,
+                    fontSize = 10.sp,
+                    color = TextSecondary,
+                    fontFamily = FontFamily.Monospace,
+                    lineHeight = 14.sp,
+                )
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        Button(
+            onClick = {
+                try {
+                    val clipboard = context.getSystemService(ClipboardManager::class.java)
+                    clipboard?.setPrimaryClip(ClipData.newPlainText("AirPods Battery", report))
+                    Toast.makeText(context, "Диагностика скопирована", Toast.LENGTH_SHORT).show()
+                } catch (_: Exception) {
+                }
+            },
+            shape = RoundedCornerShape(12.dp),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = Color(0xFF2A3242),
+                contentColor = TextPrimary,
+            ),
+        ) {
+            Text("Скопировать диагностику", fontSize = 13.sp, fontWeight = FontWeight.Medium)
+        }
+    }
+}
+
+private fun buildDiagnosticsReport(d: ScanDiagnostics, locationEnabled: Boolean?): String = buildString {
+    appendLine("AirPods Battery — диагностика")
+    appendLine("BLE-устройств рядом: ${d.allResults}")
+    appendLine("Пакетов Apple (0x004C): ${d.appleAds}")
+    appendLine("Распознано пакетов AirPods: ${d.parsedAds}")
+    appendLine(
+        "Геолокация включена: " + when (locationEnabled) {
+            true -> "да"
+            false -> "нет"
+            null -> "неизвестно"
+        },
+    )
+    appendLine(
+        "Аппаратный фильтр: ${if (d.offloadFilteringSupported) "да" else "нет"}, " +
+            "аппаратный батчинг: ${if (d.offloadBatchingSupported) "да" else "нет"}",
+    )
+    d.lastErrorCode?.let { appendLine("Ошибка сканера: код $it") }
+    if (d.deviceSamples.isNotEmpty()) appendLine("Устройства: ${d.deviceSamples.joinToString("; ")}")
+    if (d.appleSamples.isNotEmpty()) {
+        appendLine("Пакеты Apple:")
+        d.appleSamples.forEach { appendLine(it) }
+    }
+}.trim()

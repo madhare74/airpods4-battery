@@ -54,13 +54,15 @@ class QuickScanActivity : ComponentActivity() {
             handler.postDelayed({ finishIfNeeded() }, 1600)
             return
         }
-        val started = scanner.start { ad ->
-            val snapshot = accumulator.merge(ad)
-            BatteryStore.save(this, snapshot)
-            BatteryWidgetProvider.updateAll(this)
-            state = state.copy(snapshot = snapshot)
-            handler.postDelayed({ finishScan() }, 1200)
-        }
+        val started = scanner.start(
+            onAd = { ad ->
+                val snapshot = accumulator.merge(ad)
+                BatteryStore.save(this, snapshot)
+                BatteryWidgetProvider.updateAll(this)
+                state = state.copy(snapshot = snapshot)
+                handler.postDelayed({ finishScan() }, 1200)
+            },
+        )
         if (!started) {
             state = QuickScanState(message = "Не удалось запустить сканирование")
             handler.postDelayed({ finishIfNeeded() }, 1600)

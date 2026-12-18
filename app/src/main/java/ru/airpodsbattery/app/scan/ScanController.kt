@@ -1,6 +1,7 @@
 package ru.airpodsbattery.app.scan
 
 import android.content.Context
+import android.location.LocationManager
 import android.os.Handler
 import android.os.Looper
 import androidx.compose.runtime.getValue
@@ -15,7 +16,15 @@ data class UiState(
     val snapshot: AirPodsSnapshot? = null,
     val error: String? = null,
     val notFound: Boolean = false,
+    val diagnostics: ScanDiagnostics? = null,
+    val locationEnabled: Boolean? = null,
 )
+
+fun isLocationEnabled(context: Context): Boolean = try {
+    context.getSystemService(LocationManager::class.java)?.isLocationEnabled == true
+} catch (_: Exception) {
+    false
+}
 
 class ScanController(context: Context) {
     private val appContext = context.applicationContext
@@ -41,14 +50,25 @@ class ScanController(context: Context) {
         }
 
         accumulator = ScanAccumulator()
-        state = state.copy(scanning = true, error = null, notFound = false)
+        state = state.copy(
+            scanning = true,
+            error = null,
+            notFound = false,
+            diagnostics = null,
+            locationEnabled = isLocationEnabled(appContext),
+        )
 
-        val started = scanner.start { ad ->
-            val snapshot = accumulator.merge(ad)
-            BatteryStore.save(appContext, snapshot)
-            BatteryWidgetProvider.updateAll(appContext)
-            state = state.copy(snapshot = snapshot, notFound = false)
-        }
+        val started = scanner.start(
+            onAd = { ad ->
+                val snapshot = accumulator.merge(ad)
+                BatteryStore.save(appContext, snapshot)
+                BatteryWidgetProvider.updateAll(appContext)
+                state = state.copy(snapshot = snapshot, notFound = false)
+            },
+            onDiagnostics = { diagnostics ->
+                state = state.copy(diagnostics = diagnostics)
+            },
+        )
         if (!started) {
             state = state.copy(scanning = false, error = "Не удалось запустить сканирование")
             return
@@ -62,6 +82,7 @@ class ScanController(context: Context) {
                 scanning = false,
                 snapshot = found ?: state.snapshot,
                 notFound = found == null,
+                locationEnabled = isLocationEnabled(appContext),
             )
         }
         stopRunnable = runnable

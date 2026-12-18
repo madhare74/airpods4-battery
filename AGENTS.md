@@ -47,8 +47,16 @@ Android-приложение «AirPods Battery» для Samsung Galaxy S24 Ultra
 - Шаги: `./gradlew testDebugUnitTest` → `./gradlew assembleDebug` → артефакт → релиз через `gh release` (`GH_TOKEN`).
 - Локально на этой машине JDK/Android SDK нет; проверка — только через Actions: `gh run watch <id> --repo madhare74/airpods4-battery --exit-status`.
 - `gradlew` в индексе git должен иметь режим `100755` (`git update-index --chmod=+x gradlew`); переводы строк — `.gitattributes` (`gradlew` LF, `*.bat` CRLF).
-- Релиз сейчас привязан к тегу `v1.0.0` в workflow. При выпуске новой версии: поднять `versionCode`/`versionName` в `app/build.gradle.kts` и поменять тег/название релиза в `.github/workflows/android.yml`.
+- Релиз сейчас привязан к тегу `v1.1.0` в workflow. При выпуске новой версии: поднять `versionCode`/`versionName` в `app/build.gradle.kts` и поменять тег/название релиза в `.github/workflows/android.yml`.
 - APK отдаётся пользователю только как asset релиза: https://github.com/madhare74/airpods4-battery/releases/latest
+
+## Сканер BLE (важно)
+
+- Аппаратный `ScanFilter` не использовать: `startScan(emptyList(), settings, callback)`, фильтрация по Company ID `0x004C` в коде. На Samsung офлоад-фильтр/батчинг теряет или задерживает пакеты AirPods (v1.0.0 не находила AirPods 3 именно из-за этого).
+- Обрабатывать оба колбэка: `onScanResult` и `onBatchScanResults`.
+- Пока идёт скан, каждые 400 мс вызывать `flushPendingScanResults(callback)` (в try/catch).
+- В `ScanDiagnostics` копить: всего BLE-результатов, пакетов Apple, распознанных, до 4 примеров hex-пакетов Apple, до 5 адресов устройств, код `onScanFailed`.
+- При «не найдены» показывать карточку «Диагностика» с кнопкой копирования отчёта и подсказкой про включённую геолокацию (на Samsung она может требоваться без разрешения на геолокацию).
 
 ## Правила кода
 

@@ -5,7 +5,6 @@ import android.annotation.SuppressLint
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothManager
 import android.bluetooth.le.ScanCallback
-import android.bluetooth.le.ScanFilter
 import android.bluetooth.le.ScanResult
 import android.bluetooth.le.ScanSettings
 import android.content.Context
@@ -26,6 +25,12 @@ class AirPodsScanner(context: Context) {
     private val mainHandler = Handler(Looper.getMainLooper())
     private var scanning = false
     private var scanCallback: ScanCallback? = null
+    private var flushRunnable: Runnable? = null
+    private var onAd: ((ParsedAd) -> Unit)? = null
+    private var onDiagnostics: ((ScanDiagnostics) -> Unit)? = null
+    private var diagnostics = ScanDiagnostics()
+    private val seenSamples = LinkedHashSet<String>()
+    private val seenDevices = LinkedHashSet<String>()
 
     fun isBluetoothEnabled(): Boolean = try {
         adapter?.isEnabled == true
@@ -34,7 +39,10 @@ class AirPodsScanner(context: Context) {
     }
 
     @SuppressLint("MissingPermission")
-    fun start(onAd: (ParsedAd) -> Unit): Boolean {
+    fun start(
+        onAd: (ParsedAd) -> Unit,
+        onDiagnostics: (ScanDiagnostics) -> Unit = {},
+    ): Boolean {
         stop()
         val btAdapter = adapter ?: return false
         if (!hasScanPermissions(appContext)) return false
@@ -45,34 +53,72 @@ class AirPodsScanner(context: Context) {
             return false
         } ?: return false
 
-        val filterData = ByteArray(27).apply {
-            this[0] = 0x07
-            this[1] = 0x19
+        this.onAd = onAd
+        this.onDiagnostics = onDiagnostics
+        seenSamples.clear()
+        seenDevices.clear()
+
+        val offloadFiltering = try {
+            btAdapter.isOffloadedFilteringSupported
+        } catch (_: Exception) {
+            false
         }
-        val filterMask = ByteArray(27).apply {
-            this[0] = 0xFF.toByte()
-            this[1] = 0xFF.toByte()
+        val offloadBatching = try {
+            btAdapter.isOffloadedScanBatchingSupported
+        } catch (_: Exception) {
+            false
         }
-        val filter = ScanFilter.Builder()
-            .setManufacturerData(AirPodsParser.APPLE_COMPANY_ID, filterData, filterMask)
-            .build()
+        diagnostics = ScanDiagnostics(
+            offloadFilteringSupported = offloadFiltering,
+            offloadBatchingSupported = offloadBatching,
+        )
+        onDiagnostics(diagnostics)
+
+        // Аппаратный ScanFilter не используем: на части телефонов (Samsung) офлоад-фильтр
+        // и батчинг теряют или задерживают пакеты AirPods. Фильтруем по Company ID в коде
+        // и периодически выталкиваем накопленные результаты через flushPendingScanResults().
         val settings = ScanSettings.Builder()
             .setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY)
+            .setMatchMode(ScanSettings.MATCH_MODE_AGGRESSIVE)
+            .setNumOfMatches(ScanSettings.MATCH_NUM_MAX_ADVERTISEMENT)
+            .setCallbackType(ScanSettings.CALLBACK_TYPE_ALL_MATCHES)
+            .setReportDelay(0L)
             .build()
 
         val callback = object : ScanCallback() {
             override fun onScanResult(callbackType: Int, result: ScanResult) {
-                val record = result.scanRecord ?: return
-                val data = record.manufacturerSpecificData?.get(AirPodsParser.APPLE_COMPANY_ID) ?: return
-                val parsed = AirPodsParser.parseManufacturerData(data) ?: return
-                mainHandler.post { onAd(parsed) }
+                handleResult(result)
+            }
+
+            override fun onBatchScanResults(results: MutableList<ScanResult>) {
+                results.forEach { handleResult(it) }
+            }
+
+            override fun onScanFailed(errorCode: Int) {
+                mainHandler.post {
+                    diagnostics = diagnostics.copy(lastErrorCode = errorCode)
+                    onDiagnostics?.invoke(diagnostics)
+                }
             }
         }
 
         return try {
-            scanner.startScan(listOf(filter), settings, callback)
+            scanner.startScan(emptyList(), settings, callback)
             scanCallback = callback
             scanning = true
+            val flush = object : Runnable {
+                override fun run() {
+                    if (!scanning) return
+                    try {
+                        scanner.flushPendingScanResults(callback)
+                    } catch (_: Exception) {
+                        // Сканер уже недоступен — просто ждём следующей попытки или stop().
+                    }
+                    mainHandler.postDelayed(this, FLUSH_INTERVAL_MS)
+                }
+            }
+            flushRunnable = flush
+            mainHandler.postDelayed(flush, FLUSH_INTERVAL_MS)
             true
         } catch (_: SecurityException) {
             false
@@ -83,12 +129,44 @@ class AirPodsScanner(context: Context) {
         }
     }
 
+    private fun handleResult(result: ScanResult) {
+        val record = result.scanRecord
+        val appleData = record?.manufacturerSpecificData?.get(AirPodsParser.APPLE_COMPANY_ID)
+        val parsed = appleData?.let { AirPodsParser.parseManufacturerData(it) }
+        val deviceSample = try {
+            "${result.device.address} (${result.rssi} dBm)"
+        } catch (_: Exception) {
+            null
+        }
+        mainHandler.post {
+            if (!scanning) return@post
+            var next = diagnostics.copy(allResults = diagnostics.allResults + 1)
+            if (deviceSample != null && seenDevices.size < DEVICE_SAMPLE_LIMIT && seenDevices.add(deviceSample)) {
+                next = next.copy(deviceSamples = seenDevices.toList())
+            }
+            if (appleData != null) {
+                next = next.copy(appleAds = next.appleAds + 1)
+                if (parsed != null) next = next.copy(parsedAds = next.parsedAds + 1)
+                val hex = appleData.joinToString(" ") { "%02X".format(it.toInt() and 0xFF) }
+                if (seenSamples.size < SAMPLE_LIMIT && seenSamples.add(hex)) {
+                    next = next.copy(appleSamples = seenSamples.toList())
+                }
+            }
+            diagnostics = next
+            onDiagnostics?.invoke(next)
+            if (parsed != null) onAd?.invoke(parsed)
+        }
+    }
+
     @SuppressLint("MissingPermission")
     fun stop() {
+        flushRunnable?.let { mainHandler.removeCallbacks(it) }
+        flushRunnable = null
         if (!scanning) return
         scanning = false
         val callback = scanCallback
         scanCallback = null
+        if (callback == null) return
         try {
             if (hasScanPermissions(appContext)) {
                 adapter?.bluetoothLeScanner?.stopScan(callback)
@@ -96,5 +174,11 @@ class AirPodsScanner(context: Context) {
         } catch (_: Exception) {
             // Сканер уже недоступен (например, Bluetooth выключили) — игнорируем.
         }
+    }
+
+    companion object {
+        private const val FLUSH_INTERVAL_MS = 400L
+        private const val SAMPLE_LIMIT = 4
+        private const val DEVICE_SAMPLE_LIMIT = 5
     }
 }
