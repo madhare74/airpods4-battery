@@ -9,6 +9,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -18,7 +19,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -60,6 +63,7 @@ fun AirPodsScreen(
             .fillMaxSize()
             .background(BgColor)
             .systemBarsPadding()
+            .verticalScroll(rememberScrollState())
             .padding(horizontal = 20.dp),
     ) {
         Spacer(Modifier.height(14.dp))
@@ -90,7 +94,7 @@ fun AirPodsScreen(
             else -> ScanContent(state)
         }
 
-        Spacer(Modifier.weight(1f))
+        Spacer(Modifier.height(20.dp))
 
         if (hasPermissions && bluetoothEnabled) {
             ScanButton(scanning = state.scanning, onClick = onScanClick)
@@ -395,6 +399,14 @@ private fun DiagnosticsCard(diagnostics: ScanDiagnostics, locationEnabled: Boole
     val report = remember(diagnostics, locationEnabled) {
         buildDiagnosticsReport(diagnostics, locationEnabled)
     }
+    val copyReport = {
+        try {
+            val clipboard = context.getSystemService(ClipboardManager::class.java)
+            clipboard?.setPrimaryClip(ClipData.newPlainText("AirPods Battery", report))
+            Toast.makeText(context, "Диагностика скопирована", Toast.LENGTH_SHORT).show()
+        } catch (_: Exception) {
+        }
+    }
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -403,8 +415,27 @@ private fun DiagnosticsCard(diagnostics: ScanDiagnostics, locationEnabled: Boole
             .border(1.dp, CardStroke, RoundedCornerShape(24.dp))
             .padding(18.dp),
     ) {
-        Text("Диагностика", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = TextPrimary)
-        Spacer(Modifier.height(6.dp))
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+            Text(
+                "Диагностика",
+                fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = TextPrimary,
+                modifier = Modifier.weight(1f),
+            )
+            Button(
+                onClick = copyReport,
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                shape = RoundedCornerShape(10.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = Color(0xFF2A3242),
+                    contentColor = TextPrimary,
+                ),
+            ) {
+                Text("Скопировать", fontSize = 12.sp, fontWeight = FontWeight.Medium)
+            }
+        }
+        Spacer(Modifier.height(8.dp))
         Text(
             "Телефон увидел BLE-устройств: ${diagnostics.allResults} · пакетов Apple: ${diagnostics.appleAds} · распознано AirPods: ${diagnostics.parsedAds}",
             fontSize = 12.sp,
@@ -477,24 +508,6 @@ private fun DiagnosticsCard(diagnostics: ScanDiagnostics, locationEnabled: Boole
                 color = TextMuted,
                 lineHeight = 15.sp,
             )
-        }
-        Spacer(Modifier.height(10.dp))
-        Button(
-            onClick = {
-                try {
-                    val clipboard = context.getSystemService(ClipboardManager::class.java)
-                    clipboard?.setPrimaryClip(ClipData.newPlainText("AirPods Battery", report))
-                    Toast.makeText(context, "Диагностика скопирована", Toast.LENGTH_SHORT).show()
-                } catch (_: Exception) {
-                }
-            },
-            shape = RoundedCornerShape(12.dp),
-            colors = ButtonDefaults.buttonColors(
-                containerColor = Color(0xFF2A3242),
-                contentColor = TextPrimary,
-            ),
-        ) {
-            Text("Скопировать диагностику", fontSize = 13.sp, fontWeight = FontWeight.Medium)
         }
     }
 }

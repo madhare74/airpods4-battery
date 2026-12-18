@@ -47,7 +47,7 @@ Android-приложение «AirPods Battery» для Samsung Galaxy S24 Ultra
 - Шаги: `./gradlew testDebugUnitTest` → `./gradlew assembleDebug` → артефакт → релиз через `gh release` (`GH_TOKEN`).
 - Локально на этой машине JDK/Android SDK нет; проверка — только через Actions: `gh run watch <id> --repo madhare74/airpods4-battery --exit-status`.
 - `gradlew` в индексе git должен иметь режим `100755` (`git update-index --chmod=+x gradlew`); переводы строк — `.gitattributes` (`gradlew` LF, `*.bat` CRLF).
-- Релиз сейчас привязан к тегу `v1.2.0` в workflow. При выпуске новой версии: поднять `versionCode`/`versionName` в `app/build.gradle.kts` и поменять тег/название релиза в `.github/workflows/android.yml`.
+- Релиз сейчас привязан к тегу `v1.3.0` в workflow. При выпуске новой версии: поднять `versionCode`/`versionName` в `app/build.gradle.kts` и поменять тег/название релиза в `.github/workflows/android.yml`.
 - APK отдаётся пользователю только как asset релиза: https://github.com/madhare74/airpods4-battery/releases/latest
 
 ## Сканер BLE (важно)
@@ -56,7 +56,7 @@ Android-приложение «AirPods Battery» для Samsung Galaxy S24 Ultra
 - Обрабатывать оба колбэка: `onScanResult` и `onBatchScanResults`.
 - Пока идёт скан, каждые 400 мс вызывать `flushPendingScanResults(callback)` (в try/catch).
 - В `ScanDiagnostics` копить: всего BLE-результатов, пакетов Apple, распознанных, до 6 уникальных пакетов Apple (hex + адрес + RSSI + счётчик), счётчики типов сообщений Apple (`appleTypeCounts`), до 8 устройств, список сопряжённых classic-устройств, код `onScanFailed`.
-- При «не найдены» показывать карточку «Диагностика» с кнопкой копирования отчёта и подсказкой про включённую геолокацию (на Samsung она может требоваться без разрешения на геолокацию).
+- При «не найдены» показывать карточку «Диагностика» с кнопкой копирования отчёта и подсказкой про включённую геолокацию (на Samsung она может требоваться без разрешения на геолокацию). Кнопка «Скопировать» — в шапке карточки; главный экран обязательно прокручиваемый (`verticalScroll`), без `Spacer(weight)` внутри прокрутки.
 
 ## Правила кода
 

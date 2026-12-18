@@ -46,7 +46,7 @@ APK собирается автоматически в GitHub Actions (workflow 
 
 ## Сборка
 
-Проект собирается в GitHub Actions при каждом push в `main` и вручную через `workflow_dispatch`. Результат: APK в артефактах и в релизе `v1.2.0`.
+Проект собирается в GitHub Actions при каждом push в `main` и вручную через `workflow_dispatch`. Результат: APK в артефактах и в релизе `v1.3.0`.
 
 Локальная сборка (нужны JDK 17+ и Android SDK с платформой API 37):
 
